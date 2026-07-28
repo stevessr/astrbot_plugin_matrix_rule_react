@@ -4,13 +4,13 @@
     "type": "object",
     "items": {
       "enable": {
-        "description": "启用条件 Reaction",
+        "description": "启用唤醒条件 Reaction",
         "type": "bool",
-        "hint": "收到动态规则匹配消息，或 @机器人、AstrBot 确认有效的唤醒前缀消息时发送 reaction",
+        "hint": "仅控制 @机器人或 AstrBot 确认有效的唤醒前缀消息；不控制动态规则",
         "default": false
       },
       "emojis": {
-        "description": "React 列表",
+        "description": "唤醒条件 React 列表",
         "type": "list",
         "items": {
           "type": "string"
@@ -21,6 +21,12 @@
           "🐟",
           "🍞"
         ]
+      },
+      "dynamic_rules_enable": {
+        "description": "启用动态 Reaction 规则",
+        "type": "bool",
+        "hint": "独立控制下方动态规则的异步匹配；关闭唤醒条件 Reaction 后仍可单独开启",
+        "default": false
       },
       "rules": {
         "description": "动态 Reaction 规则",

@@ -1,5 +1,6 @@
 """Matrix message handling for the rule-reaction plugin."""
 
+import asyncio
 import random
 
 from astrbot.api import logger
@@ -12,34 +13,46 @@ from .trigger_filter import MatrixRuleReactTriggerFilter
 class MatrixRuleReactMessageMixin:
     """Provide reaction selection and Matrix message processing."""
 
-    def _select_reaction(
+    async def _select_reaction(
         self,
         event: AstrMessageEvent,
         raw_config: dict,
+        dynamic_rules_enabled: bool,
+        condition_reaction_enabled: bool,
     ) -> str:
         """Select the reaction for the first matching dynamic or wake rule.
 
         Dynamic rules take precedence over the original AstrBot wake rule. This keeps
-        each Matrix event limited to one reaction even when multiple rules match.
+        each Matrix event limited to one reaction even when both features are enabled.
+        Dynamic rule evaluation runs in a worker thread so regex and large rule sets do
+        not block AstrBot's event loop.
 
         Args:
             event: Incoming Matrix message event.
             raw_config: ``matrix_rule_react`` plugin configuration.
+            dynamic_rules_enabled: Whether dynamic rule matching is enabled.
+            condition_reaction_enabled: Whether wake-condition reactions are enabled.
 
         Returns:
             Selected reaction key, or an empty string when no rule matches.
         """
-        pity_state = raw_config.get("_pity_state", {})
-        if not isinstance(pity_state, dict):
-            pity_state = {}
-        dynamic_reaction = select_dynamic_reaction(
-            event,
-            raw_config.get("rules", []),
-            pity_state,
-        )
-        raw_config["_pity_state"] = pity_state
-        if dynamic_reaction:
-            return dynamic_reaction
+        raw_rules = raw_config.get("rules", [])
+        if dynamic_rules_enabled and isinstance(raw_rules, list) and raw_rules:
+            pity_state = raw_config.get("_pity_state", {})
+            if not isinstance(pity_state, dict):
+                pity_state = {}
+            dynamic_reaction = await asyncio.to_thread(
+                select_dynamic_reaction,
+                event,
+                raw_rules,
+                pity_state,
+            )
+            raw_config["_pity_state"] = pity_state
+            if dynamic_reaction:
+                return dynamic_reaction
+
+        if not condition_reaction_enabled:
+            return ""
 
         get_config = getattr(self.context, "get_config", None)
         if callable(get_config):
@@ -81,11 +94,11 @@ class MatrixRuleReactMessageMixin:
         if not isinstance(raw_config, dict):
             return
 
-        raw_enabled = raw_config.get("enable", False)
-        if isinstance(raw_enabled, bool):
-            enabled = raw_enabled
-        elif isinstance(raw_enabled, str):
-            enabled = raw_enabled.strip().lower() in {
+        raw_condition_enabled = raw_config.get("enable", False)
+        if isinstance(raw_condition_enabled, bool):
+            condition_reaction_enabled = raw_condition_enabled
+        elif isinstance(raw_condition_enabled, str):
+            condition_reaction_enabled = raw_condition_enabled.strip().lower() in {
                 "1",
                 "true",
                 "yes",
@@ -94,8 +107,24 @@ class MatrixRuleReactMessageMixin:
                 "enabled",
             }
         else:
-            enabled = False
-        if not enabled:
+            condition_reaction_enabled = False
+
+        raw_dynamic_enabled = raw_config.get("dynamic_rules_enable", False)
+        if isinstance(raw_dynamic_enabled, bool):
+            dynamic_rules_enabled = raw_dynamic_enabled
+        elif isinstance(raw_dynamic_enabled, str):
+            dynamic_rules_enabled = raw_dynamic_enabled.strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+                "enable",
+                "enabled",
+            }
+        else:
+            dynamic_rules_enabled = False
+
+        if not condition_reaction_enabled and not dynamic_rules_enabled:
             return
 
         if str(event.get_sender_id() or "") == str(event.get_self_id() or ""):
@@ -115,7 +144,12 @@ class MatrixRuleReactMessageMixin:
             )
             return
 
-        emoji = self._select_reaction(event, raw_config)
+        emoji = await self._select_reaction(
+            event,
+            raw_config,
+            dynamic_rules_enabled,
+            condition_reaction_enabled,
+        )
         if not emoji:
             return
 

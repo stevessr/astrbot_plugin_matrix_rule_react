@@ -116,7 +116,7 @@ class MatrixRuleReactPlugin(
             event: Administrator command event.
 
         Yields:
-            Formatted rule list and current enabled state.
+            Formatted rule list and both independent enabled states.
         """
         async for result in self.cmd_list_rules(event):
             yield result

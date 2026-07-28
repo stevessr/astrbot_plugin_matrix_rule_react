@@ -60,7 +60,7 @@ class MatrixRuleReactCommandMixin:
                     prob_value = float(first_token)
                     if 0.0 <= prob_value <= 1.0:
                         probability = prob_value
-                        condition_text = condition_text[len(first_token):].strip()
+                        condition_text = condition_text[len(first_token) :].strip()
                     else:
                         yield event.plain_result("概率值必须在 0.0 到 1.0 之间。")
                         return
@@ -104,9 +104,13 @@ class MatrixRuleReactCommandMixin:
 
         prob_text = format_probability(probability) if probability is not None else ""
         prob_suffix = f" [{prob_text}]" if prob_text else ""
-        state = "已启用" if bool(raw_config.get("enable", False)) else "当前未启用"
+        state = (
+            "已启用"
+            if bool(raw_config.get("dynamic_rules_enable", False))
+            else "当前未启用"
+        )
         yield event.plain_result(
-            f"已添加规则 #{len(raw_rules)}（插件{state}）："
+            f"已添加规则 #{len(raw_rules)}（动态规则{state}）："
             f"[{normalized_selection}] {format_conditions(conditions)} "
             f"-> {', '.join(reaction_keys)}{prob_suffix}"
         )
@@ -118,7 +122,7 @@ class MatrixRuleReactCommandMixin:
             event: Administrator command event.
 
         Yields:
-            Formatted rule list and current enabled state.
+            Formatted rule list and both independent enabled states.
         """
         raw_config = self.config.get("matrix_rule_react", {})
         if not isinstance(raw_config, dict):
@@ -128,8 +132,14 @@ class MatrixRuleReactCommandMixin:
             raw_rules = []
 
         lines = [
-            "Matrix Reaction 规则："
-            + ("已启用" if bool(raw_config.get("enable", False)) else "未启用")
+            "动态 Matrix Reaction 规则："
+            + (
+                "已启用"
+                if bool(raw_config.get("dynamic_rules_enable", False))
+                else "未启用"
+            ),
+            "唤醒条件 Reaction："
+            + ("已启用" if bool(raw_config.get("enable", False)) else "未启用"),
         ]
         if not raw_rules:
             lines.append("暂无动态规则。")

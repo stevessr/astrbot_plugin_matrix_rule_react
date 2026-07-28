@@ -316,12 +316,13 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(event.reactions, [])
 
-    async def test_keyword_rule_reacts_without_an_astrbot_wake(self) -> None:
-        """A keyword rule should handle an otherwise ordinary Matrix message."""
+    async def test_dynamic_rule_works_when_condition_reaction_is_disabled(self) -> None:
+        """The independent dynamic switch should handle an ordinary message."""
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
-                    "enable": True,
+                    "enable": False,
+                    "dynamic_rules_enable": True,
                     "emojis": ["🤗"],
                     "rules": [
                         {
@@ -351,12 +352,74 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(event.reactions, ["👍"])
 
+    async def test_condition_switch_does_not_enable_dynamic_rules(self) -> None:
+        """The wake-condition switch must not implicitly enable dynamic rules."""
+        plugin = self.make_plugin(
+            {
+                "matrix_rule_react": {
+                    "enable": True,
+                    "dynamic_rules_enable": False,
+                    "emojis": ["🤗"],
+                    "rules": [
+                        {
+                            "selection": "fixed",
+                            "reactions": ["👍"],
+                            "conditions": [
+                                {"match_type": "keyword", "pattern": "build"}
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+        event = FakeEvent(message_text="build passed", is_native_wake=False)
+
+        with mock.patch(
+            "data.plugins.astrbot_plugin_matrix_rule_react.message_handler.asyncio.to_thread",
+            new=mock.AsyncMock(),
+        ) as to_thread:
+            await plugin.on_message(event)
+
+        to_thread.assert_not_awaited()
+        self.assertEqual(event.reactions, [])
+
+    async def test_dynamic_rule_detection_is_offloaded_asynchronously(self) -> None:
+        """Dynamic rule evaluation should run through ``asyncio.to_thread``."""
+        plugin = self.make_plugin(
+            {
+                "matrix_rule_react": {
+                    "enable": False,
+                    "dynamic_rules_enable": True,
+                    "rules": [
+                        {
+                            "selection": "fixed",
+                            "reactions": ["⚡"],
+                            "conditions": [
+                                {"match_type": "keyword", "pattern": "build"}
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+        event = FakeEvent(message_text="build passed", is_native_wake=False)
+
+        with mock.patch(
+            "data.plugins.astrbot_plugin_matrix_rule_react.message_handler.asyncio.to_thread",
+            new=mock.AsyncMock(return_value="⚡"),
+        ) as to_thread:
+            await plugin.on_message(event)
+
+        to_thread.assert_awaited_once()
+        self.assertEqual(event.reactions, ["⚡"])
+
     async def test_regex_rule_randomly_selects_a_reaction(self) -> None:
         """A regex rule should randomly select from its normalized reaction list."""
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "rules": [
                         {
                             "selection": "random",
@@ -389,6 +452,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "rules": [
                         {
                             "selection": "fixed",
@@ -424,6 +488,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "rules": [
                         {
                             "selection": "fixed",
@@ -577,7 +642,13 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
                     **conditions,
                 }
                 plugin = self.make_plugin(
-                    {"matrix_rule_react": {"enable": True, "rules": [rule]}}
+                    {
+                        "matrix_rule_react": {
+                            "enable": True,
+                            "dynamic_rules_enable": True,
+                            "rules": [rule],
+                        }
+                    }
                 )
 
                 await plugin.on_message(event)
@@ -590,6 +661,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "rules": [
                         {
                             "__template_key": "any_rule",
@@ -622,6 +694,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "rules": [
                         {
                             "selection": "fixed",
@@ -649,6 +722,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "rules": [
                         {
                             "match_type": "keyword",
@@ -672,6 +746,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             {
                 "matrix_rule_react": {
                     "enable": True,
+                    "dynamic_rules_enable": True,
                     "emojis": ["🤗"],
                     "rules": [],
                 }
@@ -694,6 +769,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         remove_results = [result async for result in plugin.remove_rule(event, 1)]
 
         self.assertIn("已添加规则 #1", add_results[0])
+        self.assertIn("动态规则已启用", add_results[0])
         self.assertEqual(added_rule["__template_key"], "all_rule")
         self.assertEqual(added_rule["match_mode"], "all")
         self.assertEqual(
@@ -704,6 +780,8 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertIn("[random]", list_results[0])
+        self.assertIn("动态 Matrix Reaction 规则：已启用", list_results[0])
+        self.assertIn("唤醒条件 Reaction：已启用", list_results[0])
         self.assertIn("user_id='@alice:example.org'", list_results[0])
         self.assertIn("group_id='!room:example.org'", list_results[0])
         self.assertIn(" AND ", list_results[0])
@@ -1095,6 +1173,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         config = PersistedConfig({
             "matrix_rule_react": {
                 "enable": True,
+                "dynamic_rules_enable": True,
                 "rules": [{
                     "selection": "fixed",
                     "reactions": ["👍"],
@@ -1240,7 +1319,7 @@ class PluginFileTests(unittest.TestCase):
         metadata = PluginManager._load_plugin_metadata(str(plugin_root))
 
         self.assertIsNotNone(metadata)
-        self.assertEqual(metadata.version, "0.6.0")
+        self.assertEqual(metadata.version, "0.7.0")
         self.assertEqual(metadata.support_platforms, ["matrix"])
 
     def test_schema_defaults_are_safe(self) -> None:
@@ -1250,6 +1329,15 @@ class PluginFileTests(unittest.TestCase):
 
         config_items = schema["matrix_rule_react"]["items"]
         self.assertFalse(config_items["enable"]["default"])
+        self.assertFalse(config_items["dynamic_rules_enable"]["default"])
+        self.assertIn(
+            "不控制动态规则",
+            config_items["enable"]["hint"],
+        )
+        self.assertIn(
+            "异步匹配",
+            config_items["dynamic_rules_enable"]["hint"],
+        )
         self.assertTrue(config_items["emojis"]["default"])
         self.assertEqual(config_items["rules"]["type"], "template_list")
         self.assertEqual(config_items["rules"]["default"], [])

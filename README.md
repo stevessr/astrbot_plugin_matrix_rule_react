@@ -10,8 +10,8 @@
 - 已安装并启用 `astrbot_plugin_matrix_adapter`
 - 仅处理 `matrix` 平台的群聊与私聊消息
 
-将本目录作为 AstrBot 插件安装后，在插件配置页显式开启本插件；默认关闭，不会发送
-Reaction。
+将本目录作为 AstrBot 插件安装后，在插件配置页按需开启「启用唤醒条件
+Reaction」和/或「启用动态 Reaction 规则」。两个开关相互独立且默认均关闭。
 
 ## 代码结构
 
@@ -22,6 +22,10 @@ Reaction。
 - `trigger_filter.py`：原有 `@机器人` / `wake_prefix` 唤醒条件过滤。
 
 ## 触发规则
+
+「启用唤醒条件 Reaction」只控制 `@bot` / `wake_prefix` 触发；「启用动态
+Reaction 规则」只控制下方规则列表。因此即使关闭前者，只要后者开启，普通
+Matrix 消息仍会进行动态规则匹配。
 
 动态规则按配置顺序匹配，首个命中的规则生效，每条消息最多发送一个
 Reaction。同一规则的条件可以使用 AND（全部命中）或 OR（任一命中）组合，
@@ -36,8 +40,9 @@ Reaction。同一规则的条件可以使用 AND（全部命中）或 OR（任�
   Matrix 原始 `msgtype`（例如 `m.text`）。
 
 规则可以使用 `fixed` 固定 Reaction，或使用 `random` 从规则的 Reaction
-列表中随机选取。如果没有动态规则命中，继续使用原有唤醒规则，从全局
-`emojis` 列表随机选择：
+列表中随机选取。动态检测通过工作线程异步执行，避免大量规则或正则匹配阻塞
+AstrBot 事件循环。当两个开关同时开启时，动态规则优先；如果没有命中，再使用唤醒
+规则从全局 `emojis` 列表随机选择：
 
 - 消息链明确 `@` 当前 Matrix 机器人；
 - 原始消息以当前会话使用的 AstrBot 全局 `wake_prefix` 开头，并且 AstrBot 已将它识别为
@@ -51,11 +56,11 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 
 在插件配置页的「动态 Reaction 规则」中点击添加，可直接选择：
 
-- `单条件（A）`：A 命中；
-- `全部匹配（A AND B）`：A 和 B 都命中；
-- `任一匹配（A OR B）`：A 或 B 任一命中；
-- `任一匹配（A OR B OR C）`：A、B 或 C 任一命中；
-- `全部匹配（A AND B AND C）`：A、B 和 C 都命中。
+- `单条规则（Single）`：一个条件命中；
+- `A AND B（快捷）`：A 和 B 都命中；
+- `A OR B（快捷）`：A 或 B 任一命中；
+- `全部匹配（All）`：可追加任意数量的条件，全部命中；
+- `任一匹配（Any）`：可追加任意数量的条件，任一命中。
 
 每个模板都可设置 `fixed` / `random`、Reaction 列表，以及每个条件的匹配类型和内容。
 模板缺少必需条件或条件内容为空时，该规则会被安全忽略。
@@ -86,15 +91,17 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 /matrix rules react remove 2
 ```
 
-指令会立即更新并持久化插件配置。动态规则仍受 `matrix_rule_react.enable`
-总开关控制；如果插件未启用，`add` 的返回消息会明确提示。
+指令会立即更新并持久化插件配置。动态规则只受
+`matrix_rule_react.dynamic_rules_enable` 控制；如果该开关未启用，`add`
+的返回消息会明确提示。
 
 ## 配置
 
 ```json
 {
   "matrix_rule_react": {
-    "enable": true,
+    "enable": false,
+    "dynamic_rules_enable": true,
     "emojis": ["🤗", "🐟", "🍞", "mxc://example.org/media-id"],
     "rules": [
       {
@@ -102,26 +109,25 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
         "selection": "fixed",
         "reactions": ["👍"],
         "match_mode": "all",
-        "condition_a": {"match_type": "keyword", "pattern": "部署完成"},
-        "condition_b": {"match_type": "group_id", "pattern": "!ci:example.org"}
+        "condition_a": {"match_type": "keyword", "negated": false, "patterns": ["部署完成"]},
+        "condition_b": {"match_type": "group_id", "negated": false, "patterns": ["!ci:example.org"]}
       },
       {
-        "__template_key": "a_or_b_or_c",
+        "__template_key": "a_or_b",
         "selection": "random",
         "reactions": ["👍", "🎉"],
         "match_mode": "any",
-        "condition_a": {"match_type": "keyword", "pattern": "build passed"},
-        "condition_b": {"match_type": "keyword", "pattern": "deploy success"},
-        "condition_c": {"match_type": "user_id", "pattern": "@ci:example.org"}
+        "condition_a": {"match_type": "keyword", "negated": false, "patterns": ["build passed"]},
+        "condition_b": {"match_type": "user_id", "negated": false, "patterns": ["@ci:example.org"]}
       },
       {
-        "__template_key": "reaction_rule",
+        "__template_key": "all_rule",
         "selection": "fixed",
         "reactions": ["🚀"],
-        "match_mode": "any",
+        "match_mode": "all",
         "conditions": [
-          {"match_type": "regex", "pattern": "^build\\s+(passed|success)$"},
-          {"match_type": "message_type", "pattern": "group"}
+          {"match_type": "regex", "negated": false, "patterns": ["^build\\s+(passed|success)$"]},
+          {"match_type": "message_type", "negated": false, "patterns": ["group"]}
         ]
       }
     ]
@@ -129,7 +135,8 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 }
 ```
 
-`emojis` 同时支持普通 Unicode 表情和 Matrix 客户端支持的自定义 Reaction key。运行时
+`emojis` 只供唤醒条件 Reaction 使用，同时支持普通 Unicode 表情和 Matrix 客户端支持的
+自定义 Reaction key。运行时
 会去除首尾空白、忽略空值并去重。旧版单条件规则中的 `match_type` / `pattern`
 仍可继续运行；新指令统一写入 `conditions` 数组和 `match_mode: "all"`。
 
@@ -139,5 +146,9 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 
 - `matrix_pre_ack_emoji.enable` 迁移为 `matrix_rule_react.enable`；
 - `matrix_pre_ack_emoji.emojis` 迁移为 `matrix_rule_react.emojis`。
+
+从本插件 `0.6.x` 或更早版本升级时，如果需要继续运行已有动态规则，还需显式开启
+`matrix_rule_react.dynamic_rules_enable`。新开关默认关闭，避免升级后未经确认就对普通消息
+发送 Reaction。
 
 不要在两个插件中重复配置；Reaction 的条件判断与随机选择现只由本插件负责。
