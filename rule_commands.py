@@ -132,6 +132,7 @@ class MatrixRuleReactCommandMixin:
             raw_rules = []
 
         lines = [
+            "机器人名称：" + str(raw_config.get("bot_name") or "").strip(),
             "动态 Matrix Reaction 规则："
             + (
                 "已启用"

@@ -13,6 +13,37 @@ from .trigger_filter import MatrixRuleReactTriggerFilter
 class MatrixRuleReactMessageMixin:
     """Provide reaction selection and Matrix message processing."""
 
+    def _matches_configured_bot(self, event: AstrMessageEvent) -> bool:
+        """Check whether an event belongs to the configured AstrBot robot.
+
+        AstrBot exposes the WebUI "robot name" as the platform instance ID returned by
+        ``event.get_platform_id()``.
+
+        Args:
+            event: Incoming Matrix message or command event.
+
+        Returns:
+            ``True`` only when a non-empty configured name exactly matches the event's
+            platform instance ID.
+        """
+        raw_config = self.config.get("matrix_rule_react", {})
+        if not isinstance(raw_config, dict):
+            return False
+
+        configured_bot_name = str(raw_config.get("bot_name") or "").strip()
+        if not configured_bot_name:
+            return False
+
+        get_platform_id = getattr(event, "get_platform_id", None)
+        if not callable(get_platform_id):
+            return False
+        try:
+            current_bot_name = str(get_platform_id() or "").strip()
+        except Exception as exc:
+            logger.debug("Failed to read the AstrBot robot name: %s", exc)
+            return False
+        return current_bot_name == configured_bot_name
+
     async def _select_reaction(
         self,
         event: AstrMessageEvent,
@@ -92,6 +123,8 @@ class MatrixRuleReactMessageMixin:
         """
         raw_config = self.config.get("matrix_rule_react", {})
         if not isinstance(raw_config, dict):
+            return
+        if not self._matches_configured_bot(event):
             return
 
         raw_condition_enabled = raw_config.get("enable", False)

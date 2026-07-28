@@ -28,6 +28,7 @@ class FakeEvent:
         messages: list | None = None,
         sender_id: str = "@alice:example.org",
         self_id: str = "@bot:example.org",
+        platform_id: str = "matrix-bot",
         group_id: str = "!room:example.org",
         message_type: MessageType = MessageType.GROUP_MESSAGE,
         raw_msgtype: str = "m.text",
@@ -43,6 +44,7 @@ class FakeEvent:
             messages: Message components exposed by the event.
             sender_id: Matrix sender user ID.
             self_id: Matrix bot user ID.
+            platform_id: AstrBot robot name identifying the platform instance.
             group_id: Matrix room ID for a group message.
             message_type: AstrBot conversation message type.
             raw_msgtype: Matrix-native event ``msgtype``.
@@ -64,6 +66,7 @@ class FakeEvent:
         self.messages = messages or []
         self.sender_id = sender_id
         self.self_id = self_id
+        self.platform_id = platform_id
         self.group_id = group_id
         self.message_type = message_type
         self.is_at_or_wake_command = is_native_wake
@@ -101,6 +104,14 @@ class FakeEvent:
             Matrix bot user ID.
         """
         return self.self_id
+
+    def get_platform_id(self) -> str:
+        """Return the AstrBot robot name for the Matrix platform instance.
+
+        Returns:
+            Configured AstrBot platform instance ID.
+        """
+        return self.platform_id
 
     def get_group_id(self) -> str:
         """Return the fake Matrix room ID.
@@ -224,13 +235,81 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_plugin_does_not_react(self) -> None:
         """The default disabled state should be side-effect free."""
         plugin = self.make_plugin(
-            {"matrix_rule_react": {"enable": False, "emojis": ["👍"]}}
+            {"matrix_rule_react": {"bot_name": "matrix-bot", "enable": False, "emojis": ["👍"]}}
         )
         event = FakeEvent()
 
         await plugin.on_message(event)
 
         self.assertEqual(event.reactions, [])
+
+    async def test_requires_a_matching_astrbot_robot_name(self) -> None:
+        """Missing or mismatched robot names must disable message processing."""
+        missing_name_plugin = self.make_plugin(
+            {"matrix_rule_react": {"enable": True, "emojis": ["👍"]}}
+        )
+        wrong_name_plugin = self.make_plugin(
+            {
+                "matrix_rule_react": {
+                    "bot_name": "another-bot",
+                    "enable": True,
+                    "emojis": ["👍"],
+                }
+            }
+        )
+        matching_name_plugin = self.make_plugin(
+            {
+                "matrix_rule_react": {
+                    "bot_name": " matrix-bot ",
+                    "enable": True,
+                    "emojis": ["👍"],
+                }
+            }
+        )
+        missing_name_event = FakeEvent(message_text="/hello")
+        wrong_name_event = FakeEvent(message_text="/hello")
+        matching_name_event = FakeEvent(message_text="/hello")
+
+        await missing_name_plugin.on_message(missing_name_event)
+        await wrong_name_plugin.on_message(wrong_name_event)
+        await matching_name_plugin.on_message(matching_name_event)
+
+        self.assertEqual(missing_name_event.reactions, [])
+        self.assertEqual(wrong_name_event.reactions, [])
+        self.assertEqual(matching_name_event.reactions, ["👍"])
+
+    async def test_robot_name_guard_blocks_admin_commands_on_other_bots(self) -> None:
+        """Rule-management commands must be silent on non-target bot instances."""
+        config = PersistedConfig(
+            {
+                "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
+                    "enable": True,
+                    "dynamic_rules_enable": True,
+                    "rules": [],
+                }
+            }
+        )
+        plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
+        event = FakeEvent(platform_id="another-bot")
+
+        add_results = [
+            result
+            async for result in plugin.add_rule(
+                event,
+                "fixed",
+                "👍",
+                "(keyword build)",
+            )
+        ]
+        list_results = [result async for result in plugin.list_rules(event)]
+        remove_results = [result async for result in plugin.remove_rule(event, 1)]
+
+        self.assertEqual(add_results, [])
+        self.assertEqual(list_results, [])
+        self.assertEqual(remove_results, [])
+        self.assertEqual(config["matrix_rule_react"]["rules"], [])
+        self.assertEqual(config.save_count, 0)
 
     async def test_repeated_astrbot_4266_handler_binding_does_not_stack(self) -> None:
         """Repeated legacy-core loads should retain exactly one bound instance."""
@@ -242,7 +321,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         try:
             for _ in range(11):
                 plugin = self.make_plugin(
-                    {"matrix_rule_react": {"enable": False}}
+                    {"matrix_rule_react": {"bot_name": "matrix-bot", "enable": False}}
                 )
                 handler.handler = functools.partial(handler.handler, plugin)
 
@@ -255,7 +334,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
     async def test_enabled_plugin_ignores_an_unmatched_ordinary_message(self) -> None:
         """The all-message handler should stay passive when no rule matches."""
         plugin = self.make_plugin(
-            {"matrix_rule_react": {"enable": True, "emojis": ["👍"], "rules": []}}
+            {"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "emojis": ["👍"], "rules": []}}
         )
         event = FakeEvent(message_text="hello", is_native_wake=False)
 
@@ -268,6 +347,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": "enabled",
                     "emojis": [" 👍 ", "👍", "", "🤔"],
                 }
@@ -287,12 +367,12 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
     async def test_ignores_self_messages_missing_ids_and_empty_keys(self) -> None:
         """Invalid or loop-prone events should not request a reaction."""
         plugin = self.make_plugin(
-            {"matrix_rule_react": {"enable": True, "emojis": ["👍"]}}
+            {"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "emojis": ["👍"]}}
         )
         self_event = FakeEvent(sender_id="@bot:example.org")
         missing_id_event = FakeEvent(event_id="")
         empty_plugin = self.make_plugin(
-            {"matrix_rule_react": {"enable": True, "emojis": ["", " "]}}
+            {"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "emojis": ["", " "]}}
         )
 
         await plugin.on_message(self_event)
@@ -305,7 +385,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
     async def test_reaction_failure_does_not_break_message_processing(self) -> None:
         """A platform reaction failure should be contained by the plugin."""
         plugin = self.make_plugin(
-            {"matrix_rule_react": {"enable": True, "emojis": ["👍"]}}
+            {"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "emojis": ["👍"]}}
         )
         event = FakeEvent(
             message_text="/hello",
@@ -321,6 +401,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": False,
                     "dynamic_rules_enable": True,
                     "emojis": ["🤗"],
@@ -357,6 +438,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": False,
                     "emojis": ["🤗"],
@@ -388,6 +470,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": False,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -418,6 +501,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -451,6 +535,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -487,6 +572,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -644,6 +730,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
                 plugin = self.make_plugin(
                     {
                         "matrix_rule_react": {
+                            "bot_name": "matrix-bot",
                             "enable": True,
                             "dynamic_rules_enable": True,
                             "rules": [rule],
@@ -660,6 +747,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -693,6 +781,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -721,6 +810,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [
@@ -745,6 +835,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         config = PersistedConfig(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "emojis": ["🤗"],
@@ -780,6 +871,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertIn("[random]", list_results[0])
+        self.assertIn("机器人名称：matrix-bot", list_results[0])
         self.assertIn("动态 Matrix Reaction 规则：已启用", list_results[0])
         self.assertIn("唤醒条件 Reaction：已启用", list_results[0])
         self.assertIn("user_id='@alice:example.org'", list_results[0])
@@ -791,7 +883,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_rejects_invalid_regex_and_fixed_list(self) -> None:
         """The add command should reject unsafe or ambiguous rule definitions."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -821,7 +913,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_parses_grouped_regex_and_quoted_content(self) -> None:
         """Grouped conditions should preserve regex syntax and quoted type words."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -852,7 +944,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_accepts_flat_variable_length_conditions(self) -> None:
         """The condition tail should also accept an unparenthesized sequence."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -880,7 +972,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_requires_valid_condition_array(self) -> None:
         """Empty, unsupported, and malformed condition arrays must be rejected."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -914,7 +1006,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_accepts_probability_flag(self) -> None:
         """The add command should parse and store an optional probability prefix."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -936,7 +1028,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_rejects_out_of_range_probability(self) -> None:
         """Probability values outside 0.0~1.0 must be rejected."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -966,7 +1058,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_command_with_probability_in_flat_syntax(self) -> None:
         """Probability prefix should also work with flat (unparenthesized) syntax."""
-        config = PersistedConfig({"matrix_rule_react": {"enable": True, "rules": []}})
+        config = PersistedConfig({"matrix_rule_react": {"bot_name": "matrix-bot", "enable": True, "rules": []}})
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent()
 
@@ -1068,6 +1160,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         config = PersistedConfig(
             {
                 "matrix_rule_react": {
+                    "bot_name": "matrix-bot",
                     "enable": True,
                     "rules": [
                         {
@@ -1172,6 +1265,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         """Dynamic probability automatically applies via handle_message."""
         config = PersistedConfig({
             "matrix_rule_react": {
+                "bot_name": "matrix-bot",
                 "enable": True,
                 "dynamic_rules_enable": True,
                 "rules": [{
@@ -1319,7 +1413,7 @@ class PluginFileTests(unittest.TestCase):
         metadata = PluginManager._load_plugin_metadata(str(plugin_root))
 
         self.assertIsNotNone(metadata)
-        self.assertEqual(metadata.version, "0.7.0")
+        self.assertEqual(metadata.version, "0.8.0")
         self.assertEqual(metadata.support_platforms, ["matrix"])
 
     def test_schema_defaults_are_safe(self) -> None:
@@ -1328,6 +1422,9 @@ class PluginFileTests(unittest.TestCase):
         schema = json.loads((plugin_root / "_conf_schema.json").read_text("utf-8"))
 
         config_items = schema["matrix_rule_react"]["items"]
+        self.assertEqual(config_items["bot_name"]["default"], "")
+        self.assertIn("必填", config_items["bot_name"]["hint"])
+        self.assertIn("不处理任何消息", config_items["bot_name"]["hint"])
         self.assertFalse(config_items["enable"]["default"])
         self.assertFalse(config_items["dynamic_rules_enable"]["default"])
         self.assertIn(

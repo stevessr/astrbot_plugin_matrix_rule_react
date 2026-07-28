@@ -99,6 +99,8 @@ class MatrixRuleReactPlugin(
         Yields:
             Command result describing the added rule or validation error.
         """
+        if not self._matches_configured_bot(event):
+            return
         async for result in self.cmd_add_rule(
             event,
             selection,
@@ -118,6 +120,8 @@ class MatrixRuleReactPlugin(
         Yields:
             Formatted rule list and both independent enabled states.
         """
+        if not self._matches_configured_bot(event):
+            return
         async for result in self.cmd_list_rules(event):
             yield result
 
@@ -133,5 +137,7 @@ class MatrixRuleReactPlugin(
         Yields:
             Command result describing the removed rule or index error.
         """
+        if not self._matches_configured_bot(event):
+            return
         async for result in self.cmd_remove_rule(event, index):
             yield result
