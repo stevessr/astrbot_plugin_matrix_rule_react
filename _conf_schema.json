@@ -5,9 +5,12 @@
     "items": {
       "bot_name": {
         "description": "机器人名称",
-        "type": "string",
-        "hint": "必填；必须与 AstrBot WebUI 机器人列表中的「机器人名称」完全一致，不是 Matrix 用户 ID、昵称或设备名。留空或不匹配时插件不处理任何消息",
-        "default": ""
+        "type": "list",
+        "items": {
+          "type": "string"
+        },
+        "hint": "必填；填写一个或多个 AstrBot WebUI 机器人列表中的「机器人名称」，必须完全一致，不是 Matrix 用户 ID、昵称或设备名。列表为空或不匹配时插件不处理任何消息",
+        "default": []
       },
       "enable": {
         "description": "启用唤醒条件 Reaction",

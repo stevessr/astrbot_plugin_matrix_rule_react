@@ -131,8 +131,9 @@ class MatrixRuleReactCommandMixin:
         if not isinstance(raw_rules, list):
             raw_rules = []
 
+        bot_names = self._configured_bot_names(raw_config)
         lines = [
-            "机器人名称：" + str(raw_config.get("bot_name") or "").strip(),
+            "机器人名称：" + ("、".join(bot_names) if bot_names else "(未配置)"),
             "动态 Matrix Reaction 规则："
             + (
                 "已启用"

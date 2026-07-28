@@ -13,8 +13,33 @@ from .trigger_filter import MatrixRuleReactTriggerFilter
 class MatrixRuleReactMessageMixin:
     """Provide reaction selection and Matrix message processing."""
 
+    def _configured_bot_names(self, raw_config: dict) -> list[str]:
+        """Normalize configured AstrBot robot names into a de-duplicated list.
+
+        Accepts the current list form and the legacy single-string form so existing
+        configurations keep working after the schema change.
+
+        Args:
+            raw_config: ``matrix_rule_react`` plugin configuration.
+
+        Returns:
+            Non-empty trimmed robot names in configuration order.
+        """
+        raw_names = raw_config.get("bot_name")
+        configured_bot_names: list[str] = []
+        if isinstance(raw_names, str):
+            raw_names = [raw_names]
+        elif not isinstance(raw_names, (list, tuple)):
+            return configured_bot_names
+
+        for item in raw_names:
+            name = str(item or "").strip()
+            if name and name not in configured_bot_names:
+                configured_bot_names.append(name)
+        return configured_bot_names
+
     def _matches_configured_bot(self, event: AstrMessageEvent) -> bool:
-        """Check whether an event belongs to the configured AstrBot robot.
+        """Check whether an event belongs to a configured AstrBot robot.
 
         AstrBot exposes the WebUI "robot name" as the platform instance ID returned by
         ``event.get_platform_id()``.
@@ -23,15 +48,15 @@ class MatrixRuleReactMessageMixin:
             event: Incoming Matrix message or command event.
 
         Returns:
-            ``True`` only when a non-empty configured name exactly matches the event's
+            ``True`` only when a non-empty configured name list contains the event's
             platform instance ID.
         """
         raw_config = self.config.get("matrix_rule_react", {})
         if not isinstance(raw_config, dict):
             return False
 
-        configured_bot_name = str(raw_config.get("bot_name") or "").strip()
-        if not configured_bot_name:
+        configured_bot_names = self._configured_bot_names(raw_config)
+        if not configured_bot_names:
             return False
 
         get_platform_id = getattr(event, "get_platform_id", None)
@@ -42,7 +67,7 @@ class MatrixRuleReactMessageMixin:
         except Exception as exc:
             logger.debug("Failed to read the AstrBot robot name: %s", exc)
             return False
-        return current_bot_name == configured_bot_name
+        return current_bot_name in configured_bot_names
 
     async def _select_reaction(
         self,

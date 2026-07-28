@@ -10,9 +10,9 @@
 - 已安装并启用 `astrbot_plugin_matrix_adapter`
 - 仅处理 `matrix` 平台的群聊与私聊消息
 
-将本目录作为 AstrBot 插件安装后，必须先在插件配置页填写「机器人名称」，再按需
+将本目录作为 AstrBot 插件安装后，必须先在插件配置页填写一个或多个「机器人名称」，再按需
 开启「启用唤醒条件 Reaction」和/或「启用动态 Reaction 规则」。两个开关相互独立且
-默认均关闭。「机器人名称」留空或与当前消息所属机器人不匹配时，插件完全不运行。
+默认均关闭。「机器人名称」列表为空或与当前消息所属机器人不匹配时，插件完全不运行。
 
 ## 代码结构
 
@@ -24,9 +24,9 @@
 
 ## 触发规则
 
-插件首先将配置的 `bot_name` 与 `event.get_platform_id()` 比较。该 ID 就是 AstrBot
-WebUI 「机器人」列表中显示的「机器人名称」，不是 Matrix 用户 ID、昵称或设备名。配置为空或
-与当前机器人名称不完全一致时，Reaction 检测和管理指令都不执行。
+插件首先将配置的 `bot_name` 列表与 `event.get_platform_id()` 比较。该 ID 就是 AstrBot
+WebUI 「机器人」列表中显示的「机器人名称」，不是 Matrix 用户 ID、昵称或设备名。列表为空或
+当前机器人名称不在列表中时，Reaction 检测和管理指令都不执行。
 
 「启用唤醒条件 Reaction」只控制 `@bot` / `wake_prefix` 触发；「启用动态
 Reaction 规则」只控制下方规则列表。因此即使关闭前者，只要后者开启，普通
@@ -105,7 +105,7 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 ```json
 {
   "matrix_rule_react": {
-    "bot_name": "bot",
+    "bot_name": ["bot", "matrix-bot"],
     "enable": false,
     "dynamic_rules_enable": true,
     "emojis": ["🤗", "🐟", "🍞", "mxc://example.org/media-id"],
@@ -141,8 +141,9 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 }
 ```
 
-`bot_name` 是必填的单一目标机器人名称，区分大小写。比如 WebUI 中对应 Matrix 机器人的
-「机器人名称」为 `bot`，这里就必须填写 `bot`。
+`bot_name` 是必填的目标机器人名称列表，区分大小写。比如 WebUI 中对应 Matrix 机器人的
+「机器人名称」为 `bot` 和 `matrix-bot`，这里就可以填写 `["bot", "matrix-bot"]`。
+旧版单字符串配置仍会被识别为只包含该名称的列表。
 
 `emojis` 只供唤醒条件 Reaction 使用，同时支持普通 Unicode 表情和 Matrix 客户端支持的
 自定义 Reaction key。运行时
@@ -160,5 +161,6 @@ Reaction 列表都不会触发。发送失败只记录日志，不中断后续�
 `matrix_rule_react.dynamic_rules_enable`。新开关默认关闭，避免升级后未经确认就对普通消息
 发送 Reaction。
 从 `0.7.x` 升级到 `0.8.0` 后，还必须填写 `matrix_rule_react.bot_name`，否则插件不运行。
+从 `0.8.x` 起，`bot_name` 支持名称列表；旧版字符串配置会自动按单元素列表处理。
 
 不要在两个插件中重复配置；Reaction 的条件判断与随机选择现只由本插件负责。

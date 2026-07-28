@@ -248,16 +248,34 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         missing_name_plugin = self.make_plugin(
             {"matrix_rule_react": {"enable": True, "emojis": ["👍"]}}
         )
+        empty_list_plugin = self.make_plugin(
+            {
+                "matrix_rule_react": {
+                    "bot_name": [],
+                    "enable": True,
+                    "emojis": ["👍"],
+                }
+            }
+        )
         wrong_name_plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
-                    "bot_name": "another-bot",
+                    "bot_name": ["another-bot"],
                     "enable": True,
                     "emojis": ["👍"],
                 }
             }
         )
         matching_name_plugin = self.make_plugin(
+            {
+                "matrix_rule_react": {
+                    "bot_name": [" other-bot ", " matrix-bot ", "matrix-bot"],
+                    "enable": True,
+                    "emojis": ["👍"],
+                }
+            }
+        )
+        legacy_string_plugin = self.make_plugin(
             {
                 "matrix_rule_react": {
                     "bot_name": " matrix-bot ",
@@ -267,23 +285,29 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
             }
         )
         missing_name_event = FakeEvent(message_text="/hello")
+        empty_list_event = FakeEvent(message_text="/hello")
         wrong_name_event = FakeEvent(message_text="/hello")
         matching_name_event = FakeEvent(message_text="/hello")
+        legacy_string_event = FakeEvent(message_text="/hello")
 
         await missing_name_plugin.on_message(missing_name_event)
+        await empty_list_plugin.on_message(empty_list_event)
         await wrong_name_plugin.on_message(wrong_name_event)
         await matching_name_plugin.on_message(matching_name_event)
+        await legacy_string_plugin.on_message(legacy_string_event)
 
         self.assertEqual(missing_name_event.reactions, [])
+        self.assertEqual(empty_list_event.reactions, [])
         self.assertEqual(wrong_name_event.reactions, [])
         self.assertEqual(matching_name_event.reactions, ["👍"])
+        self.assertEqual(legacy_string_event.reactions, ["👍"])
 
     async def test_robot_name_guard_blocks_admin_commands_on_other_bots(self) -> None:
         """Rule-management commands must be silent on non-target bot instances."""
         config = PersistedConfig(
             {
                 "matrix_rule_react": {
-                    "bot_name": "matrix-bot",
+                    "bot_name": ["matrix-bot", "backup-bot"],
                     "enable": True,
                     "dynamic_rules_enable": True,
                     "rules": [],
@@ -292,6 +316,7 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         )
         plugin = MatrixRuleReactPlugin(SimpleNamespace(), config)
         event = FakeEvent(platform_id="another-bot")
+        allowed_event = FakeEvent(platform_id="backup-bot")
 
         add_results = [
             result
@@ -304,12 +329,16 @@ class MatrixRuleReactPluginTests(unittest.IsolatedAsyncioTestCase):
         ]
         list_results = [result async for result in plugin.list_rules(event)]
         remove_results = [result async for result in plugin.remove_rule(event, 1)]
+        allowed_list_results = [
+            result async for result in plugin.list_rules(allowed_event)
+        ]
 
         self.assertEqual(add_results, [])
         self.assertEqual(list_results, [])
         self.assertEqual(remove_results, [])
         self.assertEqual(config["matrix_rule_react"]["rules"], [])
         self.assertEqual(config.save_count, 0)
+        self.assertIn("机器人名称：matrix-bot、backup-bot", allowed_list_results[0])
 
     async def test_repeated_astrbot_4266_handler_binding_does_not_stack(self) -> None:
         """Repeated legacy-core loads should retain exactly one bound instance."""
@@ -1422,7 +1451,9 @@ class PluginFileTests(unittest.TestCase):
         schema = json.loads((plugin_root / "_conf_schema.json").read_text("utf-8"))
 
         config_items = schema["matrix_rule_react"]["items"]
-        self.assertEqual(config_items["bot_name"]["default"], "")
+        self.assertEqual(config_items["bot_name"]["type"], "list")
+        self.assertEqual(config_items["bot_name"]["default"], [])
+        self.assertEqual(config_items["bot_name"]["items"]["type"], "string")
         self.assertIn("必填", config_items["bot_name"]["hint"])
         self.assertIn("不处理任何消息", config_items["bot_name"]["hint"])
         self.assertFalse(config_items["enable"]["default"])
