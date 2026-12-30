@@ -1,9 +1,20 @@
 name: astrbot_plugin_matrix_rule_react
-display_name: Matrix 规则 React
-description: 根据唤醒或可以使用 AND/OR 组合的消息、用户、机器人及群组条件发送 Matrix Reaction
 author: stevessr
-version: 0.8.0
+version: "0.8.0"
+desc: 根据唤醒或可以使用 AND/OR 组合的消息、用户、机器人及群组条件发送 Matrix Reaction
+display_name: Matrix 规则 React
+short_desc: 按唤醒或 AND/OR 条件规则自动发送 Matrix Reaction。
 repo: https://github.com/stevessr/astrbot_plugin_matrix_rule_react
-astrbot_version: ">=4.16.0"
+category: utility
+tags:
+  - matrix
+  - reaction
+  - rule
 support_platforms:
   - matrix
+astrbot_version: ">=4.30.0"
+social_link: https://github.com/stevessr
+links:
+  homepage: https://github.com/stevessr/astrbot_plugin_matrix_rule_react
+  issues: https://github.com/stevessr/astrbot_plugin_matrix_rule_react/issues
+  documentation: https://github.com/stevessr/astrbot_plugin_matrix_rule_react#readme

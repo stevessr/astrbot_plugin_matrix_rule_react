@@ -6,7 +6,7 @@
 
 ## 依赖与安装
 
-- AstrBot `>=4.16.0`
+- AstrBot `>=4.30.0`
 - 已安装并启用 `astrbot_plugin_matrix_adapter`
 - 仅处理 `matrix` 平台的群聊与私聊消息
 

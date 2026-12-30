@@ -1444,6 +1444,10 @@ class PluginFileTests(unittest.TestCase):
         self.assertIsNotNone(metadata)
         self.assertEqual(metadata.version, "0.8.0")
         self.assertEqual(metadata.support_platforms, ["matrix"])
+        self.assertTrue(metadata.desc)
+        self.assertTrue(metadata.short_desc)
+        self.assertEqual(metadata.astrbot_version, ">=4.30.0")
+        self.assertIn("homepage", metadata.links)
 
     def test_schema_defaults_are_safe(self) -> None:
         """The installed plugin should remain disabled until explicitly enabled."""
